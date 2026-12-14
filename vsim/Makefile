@@ -181,6 +181,14 @@ mmutest:
 	(cd obj_dir_mmu; make -f Vmmu.mk)
 	./obj_dir_mmu/Vmmu_tb
 
+V_NOWARN_DECL ?= $(shell $(V) --lint-only -Wno-USEBEFOREDECL 2>&1 | grep -q "Unknown warning" || echo -Wno-USEBEFOREDECL)
+
+# Standalone Slot 7 ProDOS + SmartPort + Extended SmartPort HDD unit test.
+hddtest:
+	$V -cc --exe --top-module hdd --Mdir ./obj_dir_hdd -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" ../rtl/dpram.sv ../rtl/rom.v ../rtl/hdd.v hdd_tb.cpp -o Vhdd_tb
+	(cd obj_dir_hdd; make -f Vhdd.mk)
+	./obj_dir_hdd/Vhdd_tb
+
 clean:
 	rm -f obj_dir/*
-	rm -rf obj_dir_mmu
+	rm -rf obj_dir_mmu obj_dir_hdd
