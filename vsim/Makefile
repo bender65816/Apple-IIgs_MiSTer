@@ -181,6 +181,14 @@ mmutest:
 	(cd obj_dir_mmu; make -f Vmmu.mk)
 	./obj_dir_mmu/Vmmu_tb
 
+V_NOWARN_DECL ?= $(shell $(V) --lint-only -Wno-USEBEFOREDECL 2>&1 | grep -q "Unknown warning" || echo -Wno-USEBEFOREDECL)
+
+# Standalone ADB + Gameport NE558 hardware accuracy unit test.
+periphtest:
+	$V -cc --exe --top-module periph_top --Mdir ./obj_dir_periph -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-IMPLICIT -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/periph_top.sv ../rtl/rom.v ../rtl/bram.sv ../rtl/adb.v ../rtl/paddle_timer.v periph_tb.cpp -o Vperiph_tb
+	(cd obj_dir_periph; make -f Vperiph_top.mk)
+	./obj_dir_periph/Vperiph_tb
+
 clean:
 	rm -f obj_dir/*
-	rm -rf obj_dir_mmu
+	rm -rf obj_dir_mmu obj_dir_periph
