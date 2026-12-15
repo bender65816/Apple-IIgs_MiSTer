@@ -181,6 +181,14 @@ mmutest:
 	(cd obj_dir_mmu; make -f Vmmu.mk)
 	./obj_dir_mmu/Vmmu_tb
 
+V_NOWARN_DECL ?= $(shell $(V) --lint-only -Wno-USEBEFOREDECL 2>&1 | grep -q "Unknown warning" || echo -Wno-USEBEFOREDECL)
+
+# Standalone 65C816 CPU + FPI Clock Divider + ZipGS hardware accuracy unit test.
+cputest:
+	$V -cc --exe --top-module cpu_clk_top --Mdir ./obj_dir_cpu -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl -I../rtl/65C816 -CFLAGS "-O2" rtl/cpu_clk_top.sv ../rtl/65C816/P65C816_pkg.sv ../rtl/65C816/P65C816.sv ../rtl/65C816/AddrGen.sv ../rtl/65C816/BCDAdder.v ../rtl/65C816/AddSubBCD.sv ../rtl/65C816/ALU.sv ../rtl/65C816/bit_adder.v ../rtl/65C816/adder4.v ../rtl/65C816/mcode.sv ../rtl/clock_divider.v ../rtl/zipgs_regs.sv cpu_clk_tb.cpp -o Vcpu_tb
+	(cd obj_dir_cpu; make -f Vcpu_clk_top.mk)
+	./obj_dir_cpu/Vcpu_tb
+
 clean:
 	rm -f obj_dir/*
-	rm -rf obj_dir_mmu
+	rm -rf obj_dir_mmu obj_dir_cpu
