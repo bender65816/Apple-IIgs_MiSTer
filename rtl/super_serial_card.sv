@@ -1,32 +1,19 @@
 //============================================================================
-//  super_serial_card -- Apple Super Serial Card (Slot 2, 6551 ACIA + ROM)
+//  Apple II Super Serial Card (Slot 2) — 6551 ACIA + DIP Switches + Firmware
 //
-//  Copyright (c) 2026 Apple-IIgs_MiSTer contributors
+//  Copyright (C) 2026 Apple-IIgs_MiSTer contributors
 //  SPDX-License-Identifier: GPL-3.0-or-later
 //
 //  Hardware map (Slot 2):
-//    $C0A0-$C0A7 (R)   : SW1 ($C0A1 = $F7) & SW2 ($C0A2, bit 0 = /CTS) DIP switches
+//    $C0A0-$C0A7 (R)   : SW1 ($C0A1) & SW2 ($C0A2, bit 0 = /CTS) DIP switches
 //    $C0A8/$C0AC (R/W) : 6551 ACIA Receive / Transmit Data Register
-//    $C0A9/$C0AD (R/W) : 6551 ACIA Status Register (R) / Programmed Reset (W)
+//    $C0A9/$C0AD (R/W) : 6551 ACIA Status Register (R, clears IRQ) / Programmed Reset (W)
 //    $C0AA/$C0AE (R/W) : 6551 ACIA Command Register (DTR, IRD, RTS/TX-IRQ/Break, Echo, Parity)
 //    $C0AB/$C0AF (R/W) : 6551 ACIA Control Register (Stop, WordLen, ClkSrc, Baud[3:0])
 //    $C200-$C2FF (R)   : Clean-room Pascal 1.1 ($C20B=$01, $C20C=$31) + BASIC PR#2/IN#2 ROM
 //
-//  Architecture & design notes (~465 ALMs, 0 M10K RAM blocks):
-//    * Slot decode split (rtl/iigs.sv): when enabled in the OSD, $C0A0-$C0AF
-//      device I/O answers across banks 00/01 (!shadow[6]), E0/E1, and CYAREG[4]
-//      even when $C02D (SLTROMSEL[2]) is still set to internal Modem Port (so
-//      ProTERM 3.1's PT3.CODE0 ISR reading $E0:C0A9/$E0:C0A8 works immediately),
-//      while $C200-$C2FF slot ROM obeys SLTROMSEL[2] & ~INTCXROM so the IIgs
-//      ROM Self-Test passes cleanly.
-//    * Level-coupled 6551 interrupts: irq = (rx_irq_en & rdrf) | (tx_irq_en &
-//      tdre) | status_irq_lat. Reading $C0A9 Status clears only status_irq_lat
-//      (/DCD edge), while reading $C0A8 Data clears rdrf -- preventing
-//      foreground TDRE polling on $C0A9 from dropping full-duplex RX IRQs.
-//    * Separate RTS & DTR + 32-byte RX safety buffer: unlike the built-in IIgs
-//      Mini-DIN-8 port (single HSKo pin), 6551 RTS (cmd[3:2] != 00) and DTR
-//      (cmd[0]) are independent, allowing simultaneous AT&H1&R2 flow control
-//      and AT&D2 DTR hangup / BBS off-hook busy-out.
+//  Includes a 32-byte internal RX safety buffer behind the 6551 RDR register
+//  driving RTS backpressure so 19.2K / 57.6K / 115.2K transfers never overrun.
 //============================================================================
 
 `timescale 1ns / 1ps
@@ -77,10 +64,10 @@ module super_serial_card (
     reg [7:0] tx_hold_data;
     reg       tx_hold_valid;
 
-    // 32-byte internal RX safety FIFO behind 6551 RDR (MLAB LUTRAM, 0 M10K blocks)
-    (* ramstyle = "MLAB, no_rw_check" *) reg [7:0] rx_buf [0:31];
-    (* ramstyle = "MLAB, no_rw_check" *) reg       rx_fe  [0:31];
-    (* ramstyle = "MLAB, no_rw_check" *) reg       rx_pe  [0:31];
+    // 32-byte internal RX safety FIFO behind 6551 RDR
+    reg [7:0] rx_buf [0:31];
+    reg       rx_fe  [0:31];
+    reg       rx_pe  [0:31];
     reg [4:0] rx_wptr;
     reg [4:0] rx_rptr;
     wire [4:0] rx_cnt   = rx_wptr - rx_rptr;
@@ -195,7 +182,7 @@ module super_serial_card (
     assign rts_n      = enable ? (sw_rts_n | fifo_rts_n) : 1'b0;
 
     // 6551 Status Register ($C0A9):
-    //   Bit 7: IRQ  (1 = enabled RX, TX, or /DCD interrupt active; reading $C0A9 clears /DCD latch)
+    //   Bit 7: IRQ  (1 = unmasked interrupt pending; cleared on $C0A9 read)
     //   Bit 6: /DSR (0 = ready)
     //   Bit 5: /DCD (0 = carrier detected, 1 = no carrier)
     //   Bit 4: TDRE (1 = TDR empty AND /CTS low; forced 0 when /CTS is high!)
@@ -346,12 +333,7 @@ module super_serial_card (
             8'h08: ssc_rom_byte = 8'hEA; 8'h09: ssc_rom_byte = 8'hEA; 8'h0A: ssc_rom_byte = 8'hEA; 8'h0B: ssc_rom_byte = 8'h01;
             8'h0C: ssc_rom_byte = 8'h31; 8'h0D: ssc_rom_byte = 8'h6E; 8'h0E: ssc_rom_byte = 8'h83; 8'h0F: ssc_rom_byte = 8'h91;
             8'h10: ssc_rom_byte = 8'hA1;
-            // BASIC_ENTRY ($C216):
-            //   PHA ; LDA $C0AA ; AND #$01 ; BNE +$11 (skip init if DTR already up)
-            //   LDA $C0A1 ; LSRx4 ; ORA #$10 ; STA $C0AB (baud from SW1[7:4], 8N1 internal BRG)
-            //   LDA #$0B ; STA $C0AA (DTR=1, IRD=1, RTS active)
-            //   If KSW ($38/$39) points to $C200, redirect KSW -> $C261 and jump to BASIC_IN;
-            //   if CSW ($36/$37) points to $C200, redirect CSW -> $C250 and fall through to BASIC_OUT.
+            // BASIC_ENTRY ($C216): auto-init 6551 from SW1 if DTR=0, hook KSW ($38)/CSW ($36)
             8'h16: ssc_rom_byte = 8'h48; 8'h17: ssc_rom_byte = 8'hAD; 8'h18: ssc_rom_byte = 8'hAA; 8'h19: ssc_rom_byte = 8'hC0;
             8'h1A: ssc_rom_byte = 8'h29; 8'h1B: ssc_rom_byte = 8'h01; 8'h1C: ssc_rom_byte = 8'hD0; 8'h1D: ssc_rom_byte = 8'h11;
             8'h1E: ssc_rom_byte = 8'hAD; 8'h1F: ssc_rom_byte = 8'hA1; 8'h20: ssc_rom_byte = 8'hC0; 8'h21: ssc_rom_byte = 8'h4A;
@@ -367,8 +349,7 @@ module super_serial_card (
             8'h46: ssc_rom_byte = 8'h08; 8'h47: ssc_rom_byte = 8'hA5; 8'h48: ssc_rom_byte = 8'h36; 8'h49: ssc_rom_byte = 8'hD0;
             8'h4A: ssc_rom_byte = 8'h04; 8'h4B: ssc_rom_byte = 8'hA9; 8'h4C: ssc_rom_byte = 8'h50; 8'h4D: ssc_rom_byte = 8'h85;
             8'h4E: ssc_rom_byte = 8'h36; 8'h4F: ssc_rom_byte = 8'h68;
-            // BASIC_OUT ($C250): PHA ; wait TDRE ($C0A9 & $10) ; PLA ; PHA ; AND #$7F ; STA $C0A8 ; PLA ; RTS
-            // BASIC_IN  ($C261): wait RDRF ($C0A9 & $08) ; LDA $C0A8 ; ORA #$80 ; RTS
+            // BASIC_OUT ($C250) & BASIC_IN ($C261)
             8'h50: ssc_rom_byte = 8'h48; 8'h51: ssc_rom_byte = 8'hAD; 8'h52: ssc_rom_byte = 8'hA9; 8'h53: ssc_rom_byte = 8'hC0;
             8'h54: ssc_rom_byte = 8'h29; 8'h55: ssc_rom_byte = 8'h10; 8'h56: ssc_rom_byte = 8'hF0; 8'h57: ssc_rom_byte = 8'hF9;
             8'h58: ssc_rom_byte = 8'h68; 8'h59: ssc_rom_byte = 8'h48; 8'h5A: ssc_rom_byte = 8'h29; 8'h5B: ssc_rom_byte = 8'h7F;
@@ -377,11 +358,7 @@ module super_serial_card (
             8'h64: ssc_rom_byte = 8'h29; 8'h65: ssc_rom_byte = 8'h08; 8'h66: ssc_rom_byte = 8'hF0; 8'h67: ssc_rom_byte = 8'hF9;
             8'h68: ssc_rom_byte = 8'hAD; 8'h69: ssc_rom_byte = 8'hA8; 8'h6A: ssc_rom_byte = 8'hC0; 8'h6B: ssc_rom_byte = 8'h09;
             8'h6C: ssc_rom_byte = 8'h80; 8'h6D: ssc_rom_byte = 8'h60;
-            // Pascal 1.1 entry points (Y = $20 for Slot 2 -> $C080,Y = $C0A0):
-            //   PASCAL_INIT   ($C26E): init $C08B,Y from SW1 ($C081,Y >> 4 | $10), $C08A,Y = $0B, LDX #0, CLC, RTS
-            //   PASCAL_READ   ($C283): wait RDRF ($C089,Y & $08), LDA $C088,Y, LDX #0, CLC, RTS
-            //   PASCAL_WRITE  ($C291): PHA, wait TDRE ($C089,Y & $10), PLA, STA $C088,Y, LDX #0, CLC, RTS
-            //   PASCAL_STATUS ($C2A1): A=0 checks TX ready (TDRE->C=1), A=1 checks RX ready (RDRF->C=1), LDX #0, RTS
+            // PASCAL_INIT ($C26E), PASCAL_READ ($C283), PASCAL_WRITE ($C291), PASCAL_STATUS ($C2A1)
             8'h6E: ssc_rom_byte = 8'hB9; 8'h6F: ssc_rom_byte = 8'h81; 8'h70: ssc_rom_byte = 8'hC0; 8'h71: ssc_rom_byte = 8'h4A;
             8'h72: ssc_rom_byte = 8'h4A; 8'h73: ssc_rom_byte = 8'h4A; 8'h74: ssc_rom_byte = 8'h4A; 8'h75: ssc_rom_byte = 8'h09;
             8'h76: ssc_rom_byte = 8'h10; 8'h77: ssc_rom_byte = 8'h99; 8'h78: ssc_rom_byte = 8'h8B; 8'h79: ssc_rom_byte = 8'hC0;

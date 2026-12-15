@@ -1,32 +1,12 @@
 //============================================================================
-//  hayes_modem -- FPGA USRobotics Courier HST Dual Standard virtual Telnet modem
+//  USRobotics Courier HST / Hayes AT Virtual Telnet Modem for Apple IIgs
 //
-//  Copyright (c) 2026 Apple-IIgs_MiSTer contributors
-//  SPDX-License-Identifier: GPL-3.0-or-later
+//  Sits between the Apple IIgs Z8530 SCC serial channel and MiSTer's HPS
+//  UART (/dev/ttyS1, backed by stock MidiLink TCP mode on FPGA hardware or
+//  POSIX TCP sockets in Verilator vsim).
 //
-//  Sits between the active Apple IIgs serial port (Z8530 SCC or Slot 2 Super
-//  Serial Card) and MiSTer's HPS UART (/dev/ttyS1, served by stock MidiLink on
-//  FPGA hardware or POSIX TCP sockets in vsim/sim/sim_modem.cpp).
-//
-//  Architecture & design notes (0 M10K blocks: 2 KB RX + 512 B TX in MLABs):
-//    * Stock MidiLink raw-pipe handshake: whenever /dev/ttyS1 opens (detected
-//      when hps_io uart_speed transitions from 0 to non-zero), the modem sends
-//      "ATTEL0\rAT&D2\rATM0\r" at hps_uart_speed to disable MidiLink's local
-//      Telnet/echo handling and arm DTR hangup, turning MidiLink into a quiet
-//      8-bit TCP+DNS pipe while keeping AT state and pacing in the FPGA.
-//    * Auto-baud & FIFO backpressure: tracks the IIgs port's live baud divider
-//      (300..115,200 bps) and framing (8N1/7E1/etc.) independently of the HPS
-//      UART speed, halting character emission on the exact byte boundary when
-//      the IIgs deasserts RTS/HSKo so 3-byte Z8530 RX FIFOs never overrun.
-//    * RFC 854 Telnet & ZModem framing: negotiates BINARY, SGA, ECHO, NAWS
-//      (80x24), and TTYPE ("ANSI") with per-call option tracking to prevent
-//      WILL/DO echo loops, and escapes literal 0xFF bytes as IAC IAC (ATNET0
-//      selects unescaped raw TCP).
-//    * Non-blocking 1.25 s background DTR drop: stock MidiLink opens /dev/ttyS1
-//      with VTIME=10 (1.0 s read() timeout) and only checks DSR when read()
-//      returns 0 bytes. On ATH or &D2 DTR drop, the modem returns OK / NO
-//      CARRIER to the IIgs immediately while holding hps_dtr_n=1 (with hps_txd
-//      silent) for 1.25 s in the background so MidiLink closes the TCP socket.
+//  Ultra-compact sequential architecture (~450 ALMs + 3 M10K BRAMs:
+//  2 KB RX FIFO + 512 B TX FIFO, zero multi-port array mux unrolling).
 //============================================================================
 
 `timescale 1ns / 1ps
@@ -179,9 +159,7 @@ module hayes_modem #(
     );
 
     // =========================================================================
-    // 2. Elastic MLAB FIFOs: 2 KB RX (HPS -> DTE) & 512 B TX (Modem/DTE -> HPS)
-    //    Placed in Cyclone V MLAB distributed LUTRAM (0 M10K blocks) so the
-    //    virtual modem fits within the 553-M10K budget without displacing BRAM.
+    // 2. Elastic BRAM FIFOs: 2 KB RX (HPS -> DTE) & 512 B TX (Modem/DTE -> HPS)
     // =========================================================================
     reg  [10:0] rx_wptr, rx_rptr;
     wire [10:0] rx_count = rx_wptr - rx_rptr;
@@ -189,16 +167,33 @@ module hayes_modem #(
     wire        rx_empty = (rx_wptr == rx_rptr);
     reg         rx_push;
     reg  [7:0]  rx_push_data;
-    reg  [7:0]  rx_ram_q;
+    wire [7:0]  rx_ram_q;
 
     assign hps_rts_n = (rx_count >= 11'd1536);
 
-    (* ramstyle = "MLAB, no_rw_check" *) reg [7:0] rx_fifo_mem [0:2047];
-    always @(posedge clk) begin
-        if (rx_push && !rx_full)
-            rx_fifo_mem[rx_wptr] <= rx_push_data;
-        rx_ram_q <= rx_fifo_mem[rx_rptr];
-    end
+/* verilator lint_off PINMISSING */
+`ifdef VERILATOR
+    dpram #(.widthad_a(11), .prefix("mdmrx")) rx_fifo_ram
+`else
+    bram #(.widthad_a(11)) rx_fifo_ram
+`endif
+    (
+        .clock_a(clk),
+        .wren_a(rx_push & ~rx_full),
+        .address_a(rx_wptr),
+        .data_a(rx_push_data),
+        .q_a(),
+        .clock_b(clk),
+        .wren_b(1'b0),
+        .address_b(rx_rptr),
+        .data_b(8'h00),
+        .q_b(rx_ram_q),
+`ifdef VERILATOR
+        .byteena_a(1'b1), .byteena_b(1'b1), .ce_a(1'b1), .enable_b(1'b1)
+`else
+        .enable_a(1'b1), .enable_b(1'b1)
+`endif
+    );
 
     reg  [8:0] tx_wptr, tx_rptr;
     wire [8:0] tx_count = tx_wptr - tx_rptr;
@@ -206,14 +201,31 @@ module hayes_modem #(
     wire       tx_empty = (tx_wptr == tx_rptr);
     reg        tx_push;
     reg  [7:0] tx_push_data;
-    reg  [7:0] tx_ram_q;
+    wire [7:0] tx_ram_q;
 
-    (* ramstyle = "MLAB, no_rw_check" *) reg [7:0] tx_fifo_mem [0:511];
-    always @(posedge clk) begin
-        if (tx_push && !tx_full)
-            tx_fifo_mem[tx_wptr] <= tx_push_data;
-        tx_ram_q <= tx_fifo_mem[tx_rptr];
-    end
+`ifdef VERILATOR
+    dpram #(.widthad_a(9), .prefix("mdmtx")) tx_fifo_ram
+`else
+    bram #(.widthad_a(9)) tx_fifo_ram
+`endif
+    (
+        .clock_a(clk),
+        .wren_a(tx_push & ~tx_full),
+        .address_a(tx_wptr),
+        .data_a(tx_push_data),
+        .q_a(),
+        .clock_b(clk),
+        .wren_b(1'b0),
+        .address_b(tx_rptr),
+        .data_b(8'h00),
+        .q_b(tx_ram_q),
+`ifdef VERILATOR
+        .byteena_a(1'b1), .byteena_b(1'b1), .ce_a(1'b1), .enable_b(1'b1)
+`else
+        .enable_a(1'b1), .enable_b(1'b1)
+`endif
+    );
+/* verilator lint_on PINMISSING */
 
     reg [1:0] hps_dsr_sync, scc_dtr_sync, scc_rts_sync, hps_cts_sync;
     always @(posedge clk) begin
@@ -1107,8 +1119,6 @@ module hayes_modem #(
                                     if (hps_rx_byte == 8'd3) tn_rem_sga  <= 1'b0;
                                 end
                             end
-                            // Subnegotiation (IAC SB <opt> ... IAC SE): reply with "ANSI" when
-                            // the remote server requests Terminal-Type (option 24, SEND = 1).
                             TN_SB_OPT: begin
                                 tn_sb_opt     <= hps_rx_byte;
                                 tn_ttype_send <= 1'b0;
@@ -1139,9 +1149,6 @@ module hayes_modem #(
             end
 
             case (m_state)
-                // Send "ATTEL0\rAT&D2\rATM0\r" to stock MidiLink once any prior DTR-drop hold
-                // finishes, then wait BOOT_SETTLE_TICKS so MidiLink's "OK" replies drain
-                // before entering M_CMD_IDLE.
                 M_BOOT_INIT: begin
                     if (dtr_hold_timer == 28'd0) begin
                         hps_dtr_n <= 1'b0;
@@ -1163,9 +1170,7 @@ module hayes_modem #(
                     end
                 end
 
-                // Command mode (offline M_CMD_IDLE, or online after +++ in M_ONLINE_CMD).
                 M_CMD_IDLE, M_ONLINE_CMD: begin
-                    // Re-send MidiLink raw-pipe init whenever /dev/ttyS1 is freshly opened.
                     if (m_state == M_CMD_IDLE && midilink_reinit_req &&
                         dtr_hold_timer == 28'd0 &&
                         cmd_len == 7'd0 && !dte_rx_stb && !pending_ring &&
@@ -1174,8 +1179,6 @@ module hayes_modem #(
                         boot_char_idx       <= 5'd0;
                         state_timer         <= 28'd0;
                         m_state             <= M_BOOT_INIT;
-                    // Incoming call queued from MidiLink ("RING"): reject via DTR drop if
-                    // Incoming Calls is Off, auto-answer if S0=1 / OSD Auto-Answer, else RING.
                     end else if (m_state == M_CMD_IDLE && pending_ring && !dte_tx_busy && !dte_tx_wr) begin
                         pending_ring <= 1'b0;
                         if (!listen_enable || dte_dtr_busy_out) begin
@@ -1202,8 +1205,6 @@ module hayes_modem #(
                         end
                     end
 
-                    // While paused in Online Command Mode (+++), still watch for remote
-                    // disconnect (either HPS DSR drop or a "NO CARRIER" text message).
                     if (m_state == M_ONLINE_CMD) begin
                         if (hps_carrier) hps_carrier_seen <= 1'b1;
                         if (hps_carrier_seen && !hps_carrier) begin
@@ -1229,12 +1230,6 @@ module hayes_modem #(
                         end
                     end
 
-                    // AT line editor:
-                    //   - "A/" executes the previous AT command buffer immediately (no CR).
-                    //   - S3 (default CR $0D) submits an "AT..." line to M_PARSE_CMD.
-                    //   - S5 (default BS $08) or DEL ($7F) erases the last character; S4 (LF) is ignored.
-                    //   - Leading noise before "AT" is discarded; valid commands also mirror into
-                    //     last_buf[] so a subsequent "A/" can replay them.
                     if (dte_rx_stb) begin
                         if (cmd_len == 7'd0 && (to_upper(dte_rx_byte) == "A")) begin
                             prev_was_a <= 1'b1;
@@ -1311,9 +1306,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Incoming call ringing: accept "ATA" (switching online and draining any caller
-                // banner already captured in rx_fifo_mem) or "ATH" (reject), or emit "RING"
-                // every RING_HOLD_TICKS (3 s) while incrementing S1 up to S0 auto-answer (max 10 rings).
                 M_RINGING: begin
                     state_timer <= state_timer + 28'd1;
 
@@ -1377,23 +1369,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Compound Hayes + USR Courier HST AT command parser (1 char/clock, left-to-right).
-                // parse_substate encoding:
-                //   0  : Dispatch next command letter in the compound AT string (or emit final response)
-                //   1  : O[n]      - Return to online data mode (ATO)
-                //   2  : H[0|1]    - Hook control (ATH / ATH0 schedules background DTR hangup)
-                //   3  : Z[n]      - Reset active configuration from saved &W NVRAM profile
-                //   4  : E[0|1]    - Command echo off/on
-                //   5  : Q[0..2]   - Result codes enabled / quiet / quiet-on-answer
-                //   6  : V[0|1]    - Numeric vs. verbose text result codes
-                //   7  : X[0..7]   - Result-code subset (X4+ appends USR "/ARQ" speed suffix)
-                //   8  : I[0..7]   - Product ID, ROM checksum, and active profile pages
-                //   9  : S<r>      - Scan S-register number, then branch on '=' (write) or '?' (query)
-                //   10 : S<r>=<v>  - Parse decimal value and store into S-register <r>
-                //   11 : &<ch>     - Scan letter following '&' (&Z stored phonebook entry stops at EOL)
-                //   12 : &<ch>[n]  - Parse optional numeric argument and apply USR &-command
-                //   13 : NET[0|1]  - Raw TCP (0) vs. RFC 854 Telnet IAC mode (1)
-                //   14 : No-op compatibility commands (B, F, L, M, N, W, Y, \N, %C): consume digits
                 M_PARSE_CMD: begin
                     if (parse_idx < active_len && cur_cmd_ch == " ") begin
                         parse_idx <= parse_idx + 7'd1;
@@ -1537,23 +1512,23 @@ module hayes_modem #(
                                     end
                                     parse_substate <= 4'd0;
                                 end
-                                4'd4: begin // ATE0..1 (command echo)
+                                4'd4: begin
                                     if (parse_num <= 16'd1) begin cfg_echo <= parse_num[0]; parse_substate <= 4'd0; end
                                     else begin cmd_len<=0; m_after_emit<=was_online_cmd?M_ONLINE_CMD:M_CMD_IDLE; resp_code<=R_ERROR; resp_step<=0; m_state<=M_EMIT_RESP; end
                                 end
-                                4'd5: begin // ATQ0..2 (quiet result codes)
+                                4'd5: begin
                                     if (parse_num <= 16'd2) begin cfg_quiet <= parse_num[1:0]; parse_substate <= 4'd0; end
                                     else begin cmd_len<=0; m_after_emit<=was_online_cmd?M_ONLINE_CMD:M_CMD_IDLE; resp_code<=R_ERROR; resp_step<=0; m_state<=M_EMIT_RESP; end
                                 end
-                                4'd6: begin // ATV0..1 (numeric / verbose result codes)
+                                4'd6: begin
                                     if (parse_num <= 16'd1) begin cfg_verbose <= parse_num[0]; parse_substate <= 4'd0; end
                                     else begin cmd_len<=0; m_after_emit<=was_online_cmd?M_ONLINE_CMD:M_CMD_IDLE; resp_code<=R_ERROR; resp_step<=0; m_state<=M_EMIT_RESP; end
                                 end
-                                4'd7: begin // ATX0..7 (extended /ARQ result codes)
+                                4'd7: begin
                                     if (parse_num <= 16'd7) begin cfg_x <= parse_num[2:0]; parse_substate <= 4'd0; end
                                     else begin cmd_len<=0; m_after_emit<=was_online_cmd?M_ONLINE_CMD:M_CMD_IDLE; resp_code<=R_ERROR; resp_step<=0; m_state<=M_EMIT_RESP; end
                                 end
-                                4'd8: begin // ATI0..7 (USR HST identification & status screens)
+                                4'd8: begin
                                     case (parse_num)
                                         16'd0: pending_resp_code <= R_INFO_I0;
                                         16'd1: pending_resp_code <= R_INFO_I1;
@@ -1563,7 +1538,7 @@ module hayes_modem #(
                                     endcase
                                     parse_substate <= 4'd0;
                                 end
-                                4'd13: begin // ATNET0..1 (raw TCP vs. RFC 854 Telnet IAC framing)
+                                4'd13: begin
                                     if (parse_num <= 16'd1) begin cfg_telnet <= parse_num[0]; parse_substate <= 4'd0; end
                                     else begin cmd_len<=0; m_after_emit<=was_online_cmd?M_ONLINE_CMD:M_CMD_IDLE; resp_code<=R_ERROR; resp_step<=0; m_state<=M_EMIT_RESP; end
                                 end
@@ -1619,12 +1594,6 @@ module hayes_modem #(
                             parse_num <= (parse_num * 16'd10) + {12'd0, cur_cmd_ch[3:0]};
                             parse_idx <= parse_idx + 7'd1;
                         end else begin
-                            // USR Courier HST &-commands:
-                            //   &A0..3 : ARQ/speed result codes    &B0..1 : Fixed DTE serial rate
-                            //   &C0..1 : DCD forced on vs. carrier &D0..3 : DTR ignore / cmd / hangup
-                            //   &F     : Load USR factory profile  &H0..3 : TX flow control (CTS)
-                            //   &K3    : Alias for RTS/CTS (&H1&R2)&R1..2 : RX flow control (RTS)
-                            //   &V     : View active profile       &W     : Save active profile to NVRAM
                             case ({2'b01, parse_sreg_idx})
                                 "A": cfg_amp_a <= (parse_num <= 16'd3) ? parse_num[1:0] : 2'd3;
                                 "B": cfg_amp_b <= (parse_num != 16'd0);
@@ -1656,9 +1625,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Dial translator Pass 1: strip dial prefixes/modifiers (T, P, W, ',', '@', ';', '()'),
-                // turn a space after a hostname/IP ("host 2323") into ':', and record character classes
-                // (alpha, '.', ':', and count of '*'/'#'/'-' separators) for Pass 2 normalization.
                 M_DIAL_SCAN: begin
                     if (parse_idx >= active_len || dial_rlen >= 7'd54) begin
                         dial_out[0]   <= "A";
@@ -1704,15 +1670,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Dial translator Pass 2: normalize classic Apple II dialer strings into "ATDT<target>\r"
-                // for MidiLink:
-                //   1) 1..2 pure digits ("ATDT 7") -> zero-padded 3-digit MidiLink.DIR speed-dial ("ATDT007\r").
-                //   2) 3 or 4 '*'/'#'/'-'-separated numeric fields ("192*168*001*010*23" or "010-000-002-015")
-                //      -> dotted IPv4 + optional ':port', stripping leading zeros per field so standard
-                //      inet_aton() never misparses "010" as octal 8.
-                //   3) 12..17 packed digits ("19216800101000023") -> 4x3-digit IPv4 octets (leading zeros
-                //      stripped) plus optional trailing port after ':'.
-                //   4) Hostname or dotted IPv4 with '*port' ("bbs.example.com*23") -> replace '*' with ':'.
                 M_DIAL_BUILD: begin
                     if (!dial_has_alpha && !dial_has_dot && !dial_has_colon &&
                         dial_sep_cnt == 4'd0 && dial_rlen <= 7'd2) begin
@@ -1777,8 +1734,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Wait for any previous background DTR-drop hold to clear, re-assert hps_dtr_n=0,
-                // and push the normalized "ATDT<target>\r" command to MidiLink.
                 M_DIAL_SEND: begin
                     if (dtr_hold_timer == 28'd0) begin
                         hps_dtr_n <= 1'b0;
@@ -1796,9 +1751,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Wait for MidiLink's call result ("CONNECT...", "BUSY", "NO CARRIER", or "ERROR...").
-                // As on real Hayes/USR modems, any keystroke from the IIgs aborts dialing immediately;
-                // also abort cleanly after 1 s if /dev/ttyS1 CTS stays high (MidiLink not running).
                 M_DIAL_WAIT: begin
                     state_timer <= state_timer + 28'd1;
 
@@ -1859,12 +1811,6 @@ module hayes_modem #(
                     end
                 end
 
-                // Online data mode:
-                //   - Watch for remote hangup (HPS DSR drop -> NO CARRIER).
-                //   - Enforce S12 quiet guard time BOTH before the first '+' (s_regs[2]) and after
-                //     the third '+' before escaping to M_ONLINE_CMD ("OK").
-                //   - Forward DTE bytes into tx_fifo_mem, setting tx_ff_dup_pending whenever 0xFF
-                //     is sent in Telnet mode (cfg_telnet=1) so it goes out as IAC IAC (FF FF).
                 M_ONLINE: begin
                     if (hps_carrier_seen && !hps_carrier) begin
                         hps_carrier_seen <= 1'b0;

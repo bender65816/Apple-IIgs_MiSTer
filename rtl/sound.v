@@ -1,8 +1,5 @@
 `timescale 1ns/1ns
 
-// Apple IIgs Audio Subsystem: connects SoundGLU ($C03C-$C03F), ES5503 DOC,
-// 64 KB DOC wave RAM, per-round sample-and-hold stereo/auto-mono TDM mixer,
-// 18 ms RC VCA master volume glide, and $C030 speaker 1-pole AC high-pass filter.
 module sound
    (input             CLK_14M,
     input             clk_7M_en,

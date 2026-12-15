@@ -86,36 +86,37 @@ module twgs_card (
   wire sel_cfg  = bc && (addr == 16'h0000);    // $BC0000  control latch
   wire sel_sdat = bc && (addr == 16'h4000);    // $BC4000  serial data
   wire sel_sctl = bc && (addr == 16'h4001);    // $BC4001  serial control
-  wire bf       = enable && (bank[7:1] == 7'b1011111) && !addr[15];  // $BE/$BF
   assign sel = sel_rom | sel_cfg | sel_sdat | sel_sctl | bf;
 
-  // One-per-cycle strobes (phi2 already pulses once per CPU cycle)
-  wire cfg_wr_stb  = sel_cfg  & we & phi2;
-  wire ctrl_wr_stb = sel_sctl & we & phi2;
-  wire data_stb    = sel_sdat & phi2;          // read or write both clock a bit
-
   // ---- cache SRAM windows ($BE0000-7FFF tags, $BF0000-7FFF data) ----------
-  // On a real TransWarp GS, the card's 32 KB tag/data cache SRAMs are directly
-  // addressable in banks $BE/$BF solely for the ROM's Quick Self-Test routines:
-  //   - Check_Cache_Size probes $BF0912..13 vs $BF2912..13 (non-aliasing => 32 KB).
-  //   - Test_Cache_RAM runs 18 upward fill & march passes across $BF0200..$7FFF.
-  //   - Test_Cache_Flush fills $BE, triggers DATA reads (VDA & ~VPA, such as
-  //     MVN $BC,$BC ROM self-copies) or 1 MHz $BC0000 control writes (CYAREG.7=0),
-  //     and checks that lines no longer read back the test pattern ($AA/$55).
-  //
-  // Because actual CPU acceleration is served by the SDRAM burst cache rather
-  // than these diagnostic windows, spending 64 KB of Cyclone V M10K BRAM (64 of
-  // 553 blocks) on synthetic test SRAMs starved the rest of the core. Instead,
-  // model the exact diagnostic invariants in registers (0 M10K blocks):
-  //   - $BE (tag window): uniform fill latch `be_val`, stamped to $C3 (never
-  //     equal to the firmware's $AA/$55 patterns) on `cache_alloc` or `hw_flush`.
-  //   - $BF (data window): 4-entry recent-write probe cache (`pr_addr`/`pr_val`)
-  //     resolves non-aliasing size-check probes, while a 2-region monotonic
-  //     split tracker (`split_hi` / `low_val` / `high_val`, resetting on each
-  //     new pass at $0200) satisfies all 18 upward fill & march passes.
+  // The card's cache RAM is directly addressable in banks $BE/$BF; the
+  // firmware's Check_Cache_Size probes $BF (non-aliasing => 32 KB),
+  // Test_Cache_RAM pattern-tests $BF0200..size, Test_Cache_Flush $BE.
+  // Semantics derived from the diagnostics themselves:
+  //  - plain R/W retention through the windows;
+  //  - DATA reads (VDA & ~VPA) allocate: they visibly dirty the line's
+  //    tag+data bytes (instruction fetches do NOT -- that is what lets the
+  //    tests execute from inside the tested line range). Test_Cache_Rom /
+  //    the flush walk are MVN $BC,$BC self-copies of the card ROM, so card
+  //    ROM data reads allocate too; only the $BE/$BF windows are excluded.
+  //  - writing $BC0000 while CYAREG.7=0 (both flush helpers: set/clear bit1
+  //    at 1 MHz) is a hardware FLUSH: every line invalidates. Modeled as a
+  //    background sweeper that outruns the CPU's fastest verify loop.
+  // The diagnostics only ever check ==pattern / !=pattern, so invalidation
+  // stamps a constant that can never equal the $AA/$55 test patterns.
+  wire bf = enable && (bank[7:1] == 7'b1011111) && !addr[15];  // $BE/$BF
   wire win_wr      = bf && we && phi2;
   wire cache_alloc = enable && phi2 && !we && vda && !vpa && !bf;
   wire hw_flush    = cfg_wr_stb && !cyareg7;
+
+  // Zero-BRAM $BE/$BF diagnostic window model (reclaims 64 M10Ks on Cyclone V):
+  //   - $BE (tag window, Test_Cache_Flush): filled uniformly, verified equal,
+  //     then invalidated by MVN $BC,$BC data reads (cache_alloc) or 1 MHz
+  //     $BC0000 flush writes (hw_flush) and verified not-equal.
+  //   - $BF (data window, Check_Cache_Size & Test_Cache_RAM): 4-entry recent-write
+  //     probe cache resolves non-aliasing $BF0912..13 vs $BF2912..13 (32 KB size
+  //     detect), while a 2-region monotonic split tracker (split_hi / low_val /
+  //     high_val) tracks all 18 upward fill & march passes across $0200..$7FFF.
   reg [7:0]  be_val;
   reg [14:0] pr_addr [0:3];
   reg [7:0]  pr_val  [0:3];
@@ -180,6 +181,11 @@ module twgs_card (
     end
   end
   wire [7:0] cache_dout = cache_q;
+
+  // one-per-cycle strobes (phi2 already pulses once per CPU cycle)
+  wire cfg_wr_stb  = sel_cfg  & we & phi2;
+  wire ctrl_wr_stb = sel_sctl & we & phi2;
+  wire data_stb    = sel_sdat & phi2;          // read or write both clock a bit
 
   wire [7:0] cfg_reg, nvram_dout, rom_dout;
 

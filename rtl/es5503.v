@@ -42,8 +42,6 @@ module es5503
     output            glu_en
     );
 
-   // Physical ES5503 parks at slot 21/22 during its 2-slot DRAM refresh window
-   // and holds scanning disabled after reset (`scan_off`) until the first $E1 write.
    localparam [4:0] IDLE_SCAN = 5'd21;
 
    reg [4:0]  oscs_enabled;
@@ -72,10 +70,6 @@ module es5503
 
    wire [4:0] next_osc = current_osc + 5'd1;
    wire [4:0] partner_osc = current_osc ^ 5'd1;
-   // 8-tick (7.16 MHz) oscillator slot schedule:
-   //   phase 3 (`glu_en`)   : SoundGLU host access window
-   //   phase 6 (`osc_prep`) : pre-step halt-history accumulator reset
-   //   phase 7 (`osc_en`)   : oscillator sample/wrap/OIR evaluation
    wire       osc_prep = (clk_phase == 3'b110) & clk_7M_en;
    assign     glu_en   = (clk_phase == 3'b011) & clk_7M_en;
    assign     osc_en   = (clk_phase == 3'b111) & clk_7M_en;
@@ -113,9 +107,6 @@ module es5503
       end
    endfunction
 
-   // Apple IIgs-measured ES5503 analog volume DAC soft-knee curve in Q8 fixed-point:
-   // v=0 is exact mute, v=1..21 captures the low-code analog bias knee, and v=22..255
-   // follows the monotonic DAC slope (synthesizes into combinational LUTs, 0 BRAMs).
    function signed [17:0] vol_q8 (input [7:0] v);
       begin
          case (v)
@@ -314,8 +305,6 @@ module es5503
                irq_pending[current_osc] <= next_irq_pend;
 
                if (next_irq_pend && !oir_active) begin
-                  // Present the interrupting oscillator in OIR ($E0); `oir_just_presented`
-                  // prevents a host $E0 read landing in this exact slot from clearing it early.
                   oir_osc            <= current_osc;
                   oir_active         <= 1'b1;
                   oir_just_presented <= 1'b1;
@@ -331,8 +320,6 @@ module es5503
                      round_end <= 1'b1;
                end
             end else begin
-               // Zero output during the 2 DRAM refresh slots so the highest-numbered
-               // active oscillator does not stay held on sound_out for 3x its slot time.
                sound_out    <= 16'h0000;
                voice_active <= 1'b0;
                if (current_refresh) begin

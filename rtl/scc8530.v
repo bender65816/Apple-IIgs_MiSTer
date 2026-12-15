@@ -71,11 +71,11 @@ module scc
 	input	dcd_a,
 	input	dcd_b,
 
-	/* DTR/HSKo outputs (active low: 0 = asserted when WR5[7]=0 via IIgs 26LS30 inverter, 1 = deasserted) */
+	/* DTR outputs (active low: 0 = DTR asserted when WR5[7]=1, 1 = deasserted) */
 	output	dtr_a,
 	output	dtr_b,
 
-	/* Active UART baud divider (CLK_14M ticks/bit) and rxuart-format framing setup */
+	/* Active UART timing/framing setup exported for Virtual Hayes Modem auto-baud */
 	output [23:0]	baud_divid_a,
 	output [23:0]	baud_divid_b,
 	output [30:0]	uart_setup_a,

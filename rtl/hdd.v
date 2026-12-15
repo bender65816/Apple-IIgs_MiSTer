@@ -446,9 +446,6 @@ module hdd(
                 end
 
                 // --- Sector Write: Apple IIgs RAM -> sector_ram -> HPS ---
-                // Note: every non-sequential DMA read jump enters a 1-phi0 *_PRE settle
-                // state first so DMA_ADDR holds steady across both phi2 (sdram_cache)
-                // and phi2_d (native SDRAM ch3 launch on Apple-IIgs.sv).
                 ST_WR_PRE: begin
                     if (phi0) begin
                         a2_ram_addr <= 9'd0;

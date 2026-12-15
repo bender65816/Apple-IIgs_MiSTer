@@ -35,6 +35,7 @@ This repository contains a Verilog recreation of the Apple IIGS computer for the
   - Accurate emulation of the Ensoniq ES5503 Digital Oscillator Chip (DOC) with 32 oscillators, 64KB dedicated wave RAM, Apple IIgs analog DAC soft-knee volume curve, and SoundGLU `$C03C` RC master volume control.
   - Per-round sample-and-hold mixer keeps voice loudness uniform across all `$E1` active-oscillator counts, paired with an AC-coupled `$C030` Apple II speaker circuit.
   - OSD → System → Audio Output: **Auto (Stereo/Mono)** (plays mono titles centered on both channels and switches automatically to stereo when `CA0` stereo voices play), **Stereo Card** (strict `CA0` left/right routing), or **Mono (Stock IIgs)**.
+  - OSD → Sound Card: **Phasor (12-Voice)**, **Mockingboard**, or **Echo+** expansion sound card in **Slot 4** or **Slot 5** (dual R6522 VIAs, four AY-3-8913 PSGs, and Silicon Systems SSI-263 speech synthesizer, with selectable `100%`–`25%` card volume).
 - **Input & Peripherals**:
   - Apple Desktop Bus (ADB) controller simulation supporting keyboard and mouse.
   - Caps Lock LED feedback to physical/host keyboard LEDs.
@@ -66,7 +67,7 @@ The core emulates the standard Apple IIgs disk subsystem, supporting three disti
   * **`.woz`**: WOZ 1.x and 2.x flux-level disk images (supported on both Drive 1 and Drive 2; recommended for maximum accuracy and copy-protected titles).
   * **`.po`** / **`.2mg`**: ProDOS-ordered and 2IMG disk images (Drive 1 `S2`, converted to WOZ in RAM by MiSTer Main).
 * **Key Features**:
-  * Full read and write support.
+  * Full read, write, and in-core disk formatting support (including formatting blank/unmapped WOZ1 & WOZ2 tracks, automatic IEEE `CRC-32` header updates, and pre-swap dirty-track flushing when opening the OSD).
   * Emulates the Apple 3.5" drive's internal microcontroller, supporting the SmartPort protocol over the IWM bus (using registers `$C0EC`/`$C0ED` and REQ/BSY handshaking).
   * Emulates variable track layout bit-densities across five speed groups (e.g., 75,136 bits for outer tracks down to 51,200 bits for inner tracks).
   * Supports write-protect SENSE status detection.
@@ -79,7 +80,7 @@ The core emulates the standard Apple IIgs disk subsystem, supporting three disti
   * **`.woz`**: WOZ 1.x and 2.x flux-level disk images (supported on both Drive 1 and Drive 2; supports complex copy-protection, half-tracking, and weak bits).
   * **`.dsk` / `.do` / `.po` / `.nib` / `.2mg`**: Sector-level and nibble disk images (Drive 1 `S3`, converted to WOZ in RAM by MiSTer Main).
 * **Key Features**:
-  * Full read and write support.
+  * Full read, write, and in-core disk formatting support (including formatting blank/unmapped WOZ1 & WOZ2 tracks, automatic IEEE `CRC-32` header updates, and pre-swap dirty-track flushing when opening the OSD).
   * Emulates head positioning, stepper motor phase transitions, and track writes using block RAM (BRAM).
   * Hardware-level support for half-tracks (`track_id = qtrack - 2` logic) and weak bits to ensure compatibility with classic protected software (such as *Lode Runner*).
   * Saves modified track data back to the SD card on track seek or disk unmount.

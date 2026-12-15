@@ -1,6 +1,3 @@
-// Apple IIgs SoundGLU ($C03C-$C03F) host-to-DOC/RAM bridge.
-// Bridges asynchronous CPU accesses to the ES5503's synchronous 8-cycle
-// oscillator slot (`osc_en` connected to `es5503.glu_en`).
 module soundglu
   (input             CLK_14M,
    input             clk_7M_en,
@@ -45,7 +42,6 @@ module soundglu
 
    always @(*) begin
       case (host_addr)
-         // Physical SoundGLU bits [4:0] (volume + bit 4) are write-only and read back 1s (5'h1F).
          2'd0: host_data_out = {sound_cycle_state != ST_IDLE, ram_access, auto_increment, 5'h1F};
          2'd1: host_data_out = data_read_mux;
          2'd2: host_data_out = sound_addr[7:0];
@@ -93,9 +89,6 @@ module soundglu
                   volume         <= host_data_in[3:0];
                end
                2'd1: begin
-                  // Snapshot target address/mode and advance sound_addr atomically on launch so
-                  // 16-bit native STA $C03D ($C03D then $C03E) or an immediate $C03C mode switch
-                  // cannot race the in-flight SoundGLU write.
                   sound_cycle_state <= ST_PENDING;
                   exec_ram          <= ram_access;
                   exec_wr           <= 1'b1;
