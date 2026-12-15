@@ -9,7 +9,8 @@ V_INC = +incdir+$(RTL)
 # and chosen at run time with `./obj_dir/Vemu --rom 3|1`. (There is no ROM= make
 # variable; a stray `make ROM=rom1` is silently ignored.)
 
-V_DEFINE = +define+SIMULATION=1   -CFLAGS "-I../sim/imgui -I../sim/vinc -I../sim/ -g "  --timescale-override 1ps/1ps -Wno-TIMESCALEMOD -Wno-fatal \
+V_NOWARN_DECL := $(shell $(V) --lint-only -Wno-USEBEFOREDECL 2>&1 | grep -q "Unknown warning" || echo -Wno-USEBEFOREDECL)
+V_DEFINE = +define+SIMULATION=1   -CFLAGS "-I../sim/imgui -I../sim/vinc -I../sim/ -g "  --timescale-override 1ps/1ps -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal \
 	-I$(RTL)  \
 	-I$(RTL)/65C816  \
 	-I..
@@ -181,6 +182,12 @@ mmutest:
 	(cd obj_dir_mmu; make -f Vmmu.mk)
 	./obj_dir_mmu/Vmmu_tb
 
+# Standalone VGC + Mega II video & floating-bus hardware accuracy unit test.
+vgctest:
+	$V -cc --exe --top-module vgc_top --Mdir ./obj_dir_vgc -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/vgc_top.sv ../rtl/video_timing.v ../rtl/video_geom.sv ../rtl/dpram.sv ../rtl/rom.v ../rtl/vgc.v vgc_tb.cpp -o Vvgc_tb
+	(cd obj_dir_vgc; make -f Vvgc_top.mk)
+	./obj_dir_vgc/Vvgc_tb
+
 clean:
 	rm -f obj_dir/*
-	rm -rf obj_dir_mmu
+	rm -rf obj_dir_mmu obj_dir_vgc
