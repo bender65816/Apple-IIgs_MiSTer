@@ -1359,17 +1359,23 @@ int verilate() {
 				if (g_hdd_readlog && CLK_14M.IsRising()) {
 					static unsigned char prev_ds = 0;
 					unsigned char ds = VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__dma_state;
-					if (ds == 1 && prev_ds == 0) {  // ST_IDLE -> ST_RD_ACK: a read began
-						unsigned blk = (VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_h << 8)
-						             |  VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_l;
-						unsigned mem = (VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_mem_h << 8)
-						             |  VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_mem_l;
-						unsigned bank = VERTOPINTERN->emu__DOT__iigs__DOT__DMAREG;
-						unsigned unit = VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_unit;
+					if (ds == 1 && prev_ds != 1) {  // -> ST_RD_ACK: a read began
+						unsigned blk = ((unsigned)VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_3 << 24)
+						             | ((unsigned)VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_2 << 16)
+						             | ((unsigned)VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_h << 8)
+						             |  (unsigned)VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_block_l;
+						unsigned mem = VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__sp_mode_active
+						             ? VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__sp_dma_addr
+						             : ((VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_mem_h << 8)
+						              |  VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__reg_mem_l);
+						unsigned bank = VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__sp_mode_active
+						              ? VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__sp_dma_bank
+						              : VERTOPINTERN->emu__DOT__iigs__DOT__DMAREG;
+						unsigned unit = VERTOPINTERN->emu__DOT__iigs__DOT__hdd__DOT__dma_unit;
 						unsigned rdrom  = VERTOPINTERN->emu__DOT__iigs__DOT__RDROM;
 						unsigned lcram2 = VERTOPINTERN->emu__DOT__iigs__DOT__LCRAM2;
 						unsigned lcwe   = VERTOPINTERN->emu__DOT__iigs__DOT__LC_WE;
-						fprintf(stderr, "HDDREAD frame=%d blk=%u(0x%04X) dst=%02X/%04X unit=%02X  LC[RDROM=%u LCRAM2=%u LC_WE=%u]\n",
+						fprintf(stderr, "HDDREAD frame=%d blk=%u(0x%08X) dst=%02X/%04X unit=%u  LC[RDROM=%u LCRAM2=%u LC_WE=%u]\n",
 						        video.count_frame, blk, blk, bank, mem, unit, rdrom, lcram2, lcwe);
 					}
 					prev_ds = ds;
@@ -4257,10 +4263,12 @@ bool memory_dump_mode = false;
 
 // SmartPort Block I/O Handler
 // ---------------------------
-// Disk image support (supports 2 HDD units - ProDOS limit)
+// Disk image support (supports 4 SmartPort / Extended SmartPort HDD units)
 // ---------------------------
 std::string disk_image = "";   // HDD unit 0 (--disk)
 std::string disk_image2 = "";  // HDD unit 1 (--disk2)
+std::string disk_image3 = "";  // HDD unit 2 (--disk3)
+std::string disk_image4 = "";  // HDD unit 3 (--disk4)
 std::string woz_image = "";  // Primary WOZ disk image (for --woz-mount-frame)
 int woz_mount_index = -1;     // Auto-detected D1: 4=5.25" D1, 5=3.5" D1
 // Per-drive WOZ images for indices 4..7:
@@ -4810,6 +4818,8 @@ void show_help() {
 	printf("  --trace-after <frame>         Quiet until <frame>, then print the CPU trace\n");
 	printf("  --disk <filename>             Use specified HDD image (slot 7 unit 0, no disk mounted by default)\n");
 	printf("  --disk2 <filename>            Use specified HDD image for slot 7 unit 1\n");
+	printf("  --disk3 <filename>            Use specified HDD image for slot 7 unit 2\n");
+	printf("  --disk4 <filename>            Use specified HDD image for slot 7 unit 3\n");
 	printf("  --woz <filename>              Floppy image (D1, repeatable for up to 4 drives: 2x 3.5\" + 2x 5.25\")\n");
 	printf("  --woz2 <filename>             Floppy image (D2, repeatable: 3.5\" S5,D2 and/or 5.25\" S6,D2)\n");
 	printf("  --woz-mount-frame <frame>     Insert the --woz disk at this frame instead of at power-on (headless)\n");
@@ -5163,6 +5173,14 @@ int main(int argc, char** argv, char** env) {
             disk_image2 = argv[i + 1];
             printf("Using HDD unit 1 image: %s\n", disk_image2.c_str());
             i++; // Skip the next argument since it's the filename
+        } else if (strcmp(argv[i], "--disk3") == 0 && i + 1 < argc) {
+            disk_image3 = argv[i + 1];
+            printf("Using HDD unit 2 image: %s\n", disk_image3.c_str());
+            i++;
+        } else if (strcmp(argv[i], "--disk4") == 0 && i + 1 < argc) {
+            disk_image4 = argv[i + 1];
+            printf("Using HDD unit 3 image: %s\n", disk_image4.c_str());
+            i++;
         } else if (strcmp(argv[i], "--woz-swap") == 0 && i + 1 < argc) {
             std::string arg = argv[i + 1];
             size_t colon_pos = arg.find(':');
@@ -5424,7 +5442,9 @@ int main(int argc, char** argv, char** env) {
 	blockdevice.sd_lba[5] = &top->sd_lba[5];  // 3.5" D1
 	blockdevice.sd_lba[6] = &top->sd_lba[6];  // 5.25" D2
 	blockdevice.sd_lba[7] = &top->sd_lba[7];  // 3.5" D2
-	for (int i = 0; i < 8; i++) blockdevice.sd_blk_cnt[i] = &top->sd_blk_cnt[i];
+	blockdevice.sd_lba[8] = &top->sd_lba[8];  // HDD unit 2
+	blockdevice.sd_lba[9] = &top->sd_lba[9];  // HDD unit 3
+	for (int i = 0; i < 10; i++) blockdevice.sd_blk_cnt[i] = &top->sd_blk_cnt[i];
 	blockdevice.sd_rd = &top->sd_rd;
 	blockdevice.sd_wr = &top->sd_wr;
 	blockdevice.sd_ack = &top->sd_ack;
@@ -5438,6 +5458,8 @@ int main(int argc, char** argv, char** env) {
 	blockdevice.sd_buff_din[5] = &top->sd_buff_din[5];  // 3.5" D1
 	blockdevice.sd_buff_din[6] = &top->sd_buff_din[6];  // 5.25" D2
 	blockdevice.sd_buff_din[7] = &top->sd_buff_din[7];  // 3.5" D2
+	blockdevice.sd_buff_din[8] = &top->sd_buff_din[8];  // HDD unit 2
+	blockdevice.sd_buff_din[9] = &top->sd_buff_din[9];  // HDD unit 3
 	blockdevice.sd_buff_wr = &top->sd_buff_wr;
 	blockdevice.img_mounted = &top->img_mounted;
 	blockdevice.img_readonly = &top->img_readonly;
@@ -5499,6 +5521,14 @@ int main(int argc, char** argv, char** env) {
         printf("Mounting disk image: %s to index 3 (HDD slot 7 unit 1)\n", disk_image2.c_str());
         blockdevice.MountDisk(disk_image2.c_str(), 3);
     }
+    if (!disk_image3.empty()) {
+        printf("Mounting disk image: %s to index 8 (HDD slot 7 unit 2)\n", disk_image3.c_str());
+        blockdevice.MountDisk(disk_image3.c_str(), 8);
+    }
+    if (!disk_image4.empty()) {
+        printf("Mounting disk image: %s to index 9 (HDD slot 7 unit 3)\n", disk_image4.c_str());
+        blockdevice.MountDisk(disk_image4.c_str(), 9);
+    }
     bool any_woz = false;
     for (int s = 0; s < 4; s++) {
         if (!woz_drive_images[s].empty()) {
@@ -5511,7 +5541,7 @@ int main(int argc, char** argv, char** env) {
         }
     }
 
-    if (disk_image.empty() && disk_image2.empty() && !any_woz) {
+    if (disk_image.empty() && disk_image2.empty() && disk_image3.empty() && disk_image4.empty() && !any_woz) {
         printf("No disk images specified - booting without disk\n");
     }
 

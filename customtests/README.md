@@ -47,6 +47,7 @@ cd ../vsim
 | `modem_test` | End-to-end Z8530 ↔ USR Courier HST virtual modem ↔ POSIX TCP sockets (`--modem-port 16503 --modem-dir /tmp/mdm.dir`). |
 | `ssc_test` | Slot 2 Super Serial Card (6551 ACIA + Pascal 1.1 ROM) under ProDOS `ALLOC_INTERRUPT` (`$40`) IRQs (`--serial-port ssc-turbo --modem-port 16513`). |
 | `floppy_4drive_test` | Simultaneous 4-drive (`2x 3.5"` + `2x 5.25"`) ProDOS enumeration and cross-drive write/read isolation check. |
+| `smartport_test` | 12-part Slot 7 ProDOS, Standard SmartPort & Extended SmartPort test (4 units, 32-bit LBA >32 MB, 24-bit cross-bank DMA, ZP/CPU state preservation, write-protect & error matrix). |
 | `time` | ProDOS `GET_TIME` smoke check for the RTC clock driver. |
 
 ## History
