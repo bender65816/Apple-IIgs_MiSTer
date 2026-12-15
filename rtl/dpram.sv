@@ -32,7 +32,11 @@ module dpram #(
     input wire byteena_a,
     input wire byteena_b,
     input wire ce_a,
+`ifdef VERILATOR
+    input wire enable_b = 1'b1
+`else
     input wire enable_b
+`endif
 );
 
     initial begin
@@ -70,6 +74,7 @@ end
 
 // Port B
 always @(posedge clock_b) begin
+  if (enable_b) begin
     if(wren_b) begin
         ram[address_b] <= data_b;
         q_b      <= data_b;
@@ -79,6 +84,7 @@ always @(posedge clock_b) begin
     end else begin
         q_b      <= ram[address_b];
     end
+  end
 end
 
 endmodule

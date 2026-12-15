@@ -280,6 +280,7 @@ module iigs
     input  [7:0]  hps_uart_mode,
     input  [31:0] hps_uart_speed,
     input  [1:0]  audio_mode,
+    input  [2:0]  monitor_type,
 
     // Sim-only: cross-wire SCC channel A<->B (TXD<->RXD) to emulate an
     // external serial loopback cable (for the diagnostic External Serial test).
@@ -332,6 +333,7 @@ module iigs
    logic [7:0] shadow/*verilator public_flat*/;
    logic [7:0] TEXTCOLOR;
    logic [3:0] BORDERCOLOR;
+   logic       MONOCOLOR;
    logic [7:0] SLTROMSEL;
    logic [7:0] CYAREG;
    logic [7:0] DMAREG; // DMA bank register
@@ -386,10 +388,6 @@ module iigs
   logic               cpu_we_n;
   logic               hdd_dma_we;
   logic [7:0]         io_dout;
-  logic [7:0]         slot_dout;
-
-  // External slot ROM returns $FF (no card present) - tells ROM to skip this slot
-  assign slot_dout = 8'hFF;
 
   logic               onesecond_irq;
   logic               qtrsecond_irq;
@@ -802,13 +800,10 @@ module iigs
     reg  [7:0] cpu_last_bus;
     wire m2_bus_driven;
 
-    // Known gap: in 80-column text the real floating bus shows the MAIN
-    // byte of the current column (aux/main interleave is invisible at
-    // 1MHz), but our text80 sub-fetch pipeline does not expose it at the
-    // CPU sample point -- FLOATBUS mode 9 (TXT2+COL80) trips on this.
+    // Floating-bus default for unmapped $C000-$C070 soft switches (incl. $C021, $C032).
+    // 80-column modes present the MAIN RAM byte via vgc.v's fb_main_slot schedule.
     wire [7:0] mega2_float = !m2_bus_driven ? cpu_last_bus :
                              (NEWVIDEO[7] && shr_pix_win) ? shr_bus_byte : video_data;
-
     always_comb begin: io_read
         io_dout = mega2_float;
         case (addr[11:0])
@@ -844,8 +839,9 @@ module iigs
           //  bit5: scanline pending
           //  bit2: 1-sec enable
           //  bit1: scanline enable
+          //  bit0: external IRQ enable (R/W latch; bit4 ext status always 0 on IIgs)
           12'h023: io_dout = {vgc_any_pending, VGCINT[6:5], 2'b00,
-                              VGCINT[2:1], 1'b0};
+                              VGCINT[2:0]};
           // ZipGS registers overlay $C058-$C05F once unlocked (see
           // rtl/zipgs_regs.sv). Locked reads keep the default behavior
           // (annunciator soft switches / floating bus).
@@ -855,13 +851,13 @@ module iigs
 
           12'h029: io_dout = NEWVIDEO & 8'hE1;   // bits 1-4 read 0 (physical ROM 01/03)
           12'h02a: io_dout = 'h0; // from gsplus
-          12'h02b: io_dout = C02BVAL; // from gsplus
+          12'h02b: io_dout = C02BVAL & 8'hF8;    // bits 2-0 reserved 0 on hardware
           12'h02c: io_dout = 'h0; // from gsplus
           12'h02d: io_dout = SLTROMSEL;          // stored masked with $F6 (bits 0,3 read 0)
           12'h02e: io_dout = V_M2[8:1];
           12'h02f: io_dout = {V_M2[0], H_CHAR};  // VA (V[0]) + Mega II horiz counter, per TN.IIGS.039
           12'h031: io_dout = DISK35;
-          12'h032: io_dout = VGCINT;
+          // 12'h032 (VGCINTCLEAR) is write-only on VGC; reads return mega2_float (default io_dout)
           12'h035: io_dout = shadow;
           12'h036: io_dout = CYAREG;
           12'h037: io_dout = 'h0; // from gsplus
@@ -946,6 +942,7 @@ module iigs
       SLTROMSEL<=0;
       TEXTCOLOR<='hf2;
       BORDERCOLOR<=4'h0;
+      MONOCOLOR<=1'b0;
       speaker_state<=0;
       DISK35<=0;
       VGCINT<=0; //23
@@ -1075,19 +1072,19 @@ module iigs
                 begin
                   //key_reads<=1;
                 end
-            12'h021: ;
+            12'h021: if (phi2) MONOCOLOR <= dout[7];
             12'h022: if (phi2) TEXTCOLOR <= dout;
 `ifdef DEBUG_IO
-            12'h023: if (phi2) begin $display("VGCINT 23 2 %x 1 %x",dout[2],dout[1]);VGCINT <= { VGCINT[7:3],dout[2:1],VGCINT[0]} ; end
+            12'h023: if (phi2) begin $display("VGCINT 23 2 %x 1 %x 0 %x",dout[2],dout[1],dout[0]); VGCINT <= { VGCINT[7:5], 2'b00, dout[2:0] }; end
 `else
-            12'h023: if (phi2) VGCINT <= { VGCINT[7:3],dout[2:1],VGCINT[0]} ;
+            12'h023: if (phi2) VGCINT <= { VGCINT[7:5], 2'b00, dout[2:0] };
 `endif
 `ifdef DEBUG_IO
-            12'h029: if (phi2) begin $display("**NEWVIDEO %x",dout);NEWVIDEO <= dout; end
+            12'h029: if (phi2) begin $display("**NEWVIDEO %x",dout); NEWVIDEO <= dout & 8'hE1; end
 `else
-            12'h029: if (phi2) NEWVIDEO <= dout;
+            12'h029: if (phi2) NEWVIDEO <= dout & 8'hE1;
 `endif
-            12'h02b: if (phi2) C02BVAL <= dout;
+            12'h02b: if (phi2) C02BVAL <= dout & 8'hF8;
 `ifdef DEBUG_IO
             12'h02d: if (phi2) begin SLTROMSEL <= dout & 8'hF6; $display("**SLTROMSEL <= %02x (slot7_external=%0d)", dout, dout[7]); end
 `else
@@ -1805,6 +1802,20 @@ begin
   end
 end
 
+// Mega II Aux DRAM ($E1:2000-$9FFF) SHR linearize mux (NEWVIDEO[7:6]):
+// When SHR (bit 7) or CPU linearize (bit 6) is active, even/odd bytes in
+// $E1:2000-$9FFF map to the lower ($2000-$5FFF) and upper ($6000-$9FFF)
+// halves of physical Mega II Aux RAM; VGC SHR fetches always use the
+// linearized layout while VGC Apple II modes always use the IIe layout.
+wire [14:0] slow_a_off  = addr[14:0] - 15'h2000;
+wire        slow_a_lin  = bank[0] && (addr >= 16'h2000) && (addr < 16'hA000) && (NEWVIDEO[7] | NEWVIDEO[6]);
+wire [16:0] slow_a_addr = slow_a_lin ? {1'b1, 16'h2000 + {1'b0, slow_a_off[0], slow_a_off[14:1]}}
+                                     : {bank[0], addr};
+wire [14:0] slow_b_off  = video_addr[14:0] - 15'h2000;
+wire        slow_b_lin  = video_addr[16] && (video_addr[15:0] >= 16'h2000) && (video_addr[15:0] < 16'hA000) && NEWVIDEO[7];
+wire [16:0] slow_b_addr = slow_b_lin ? {1'b1, 16'h2000 + {1'b0, slow_b_off[0], slow_b_off[14:1]}}
+                                     : video_addr[16:0];
+
 /* verilator lint_off PINMISSING */
 `ifdef VERILATOR
 dpram #(.widthad_a(17),.prefix("slow"),.p(" e")) slowram
@@ -1813,7 +1824,7 @@ bram #(.widthad_a(17)) slowram
 `endif
 (
         .clock_a(CLK_14M),
-        .address_a({bank[0], addr}),
+        .address_a(slow_a_addr),
         .data_a(dout),
         .q_a(slowram_dout),
         .wren_a(slowram_we),
@@ -1823,7 +1834,7 @@ bram #(.widthad_a(17)) slowram
         .enable_a(slowram_ce),
 `endif
         .clock_b(clk_vid),
-        .address_b(video_addr[16:0]),
+        .address_b(slow_b_addr),
         .data_b(8'b0),
         .q_b(video_data),
         .wren_b(1'b0),
@@ -1936,6 +1947,9 @@ vgc vgc(
         .MIXG(MIXG),
         .SHRG(NEWVIDEO[7]),
         .DHRG_MONO(NEWVIDEO[5]),
+        .MONOCOLOR(MONOCOLOR),
+        .LANGSEL(C02BVAL[3] ? C02BVAL[7:5] : 3'd0),
+        .monitor_type(monitor_type),
         .shr_bus_byte(shr_bus_byte)
 );
 
@@ -1959,7 +1973,7 @@ wire [7:0] din =
   (ssc_enable & io_select[2]) ? ssc_card_dout :
   (fastram_ce | rom_ce) ?  top_din :
   slowram_ce ? slowram_dout :
-  slot_ce ? slot_dout :
+  slot_ce ? mega2_float :
   c800_float ? mega2_float :
   floating_bus;
 
