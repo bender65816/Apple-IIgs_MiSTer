@@ -38,7 +38,7 @@ This repository contains a Verilog recreation of the Apple IIGS computer for the
 - **Input & Peripherals**:
   - Apple Desktop Bus (ADB) controller simulation supporting keyboard and mouse.
   - Caps Lock LED feedback to physical/host keyboard LEDs.
-  - Flexible game port joystick/gamepad controller mapping (Fire 1, 2, 3 and A|P, B, Y layouts) via OSD.
+  - Two-player game port support across all four axes (`PDL0–PDL3`) and four switch inputs (`SW0–SW2` active-high at `$C061–$C063`, `SW3` active-low at `$C060`), supporting digital D-pads, analog sticks, and paddle dials (Fire 1–4 / A|P, B, Y, X layouts).
   - Built-in IIgs Modem & Printer serial ports (up to 115,200 baud), an optional Slot 2 Apple Super Serial Card (SSC), and an emulated USRobotics Courier HST Telnet modem.
 - **System Configuration**:
   - Dynamically selectable ROM versions (ROM Version 1 vs. ROM Version 3) via the OSD menu, triggering a clean automatic cold reset on change.
@@ -49,7 +49,7 @@ This repository contains a Verilog recreation of the Apple IIGS computer for the
 The core emulates the standard Apple IIgs disk subsystem, supporting three distinct types of disk interfaces across the core's expansion slots:
 
 ### 1. ProDOS & Extended SmartPort Hard Disks (Slot 7)
-* **OSD Mapping**: `S0` (Unit 1) and `S1` (Unit 2) on the main menu, plus **System → Hard Disk 3** (`P2S5`, Unit 3) and **System → Hard Disk 4** (`P2S6`, Unit 4).
+* **OSD Mapping**: `S0` (Unit 1) and `S1` (Unit 2) on the main menu, plus **System → Hard Disk 3** (`P2S7`, Unit 3) and **System → Hard Disk 4** (`P2S8`, Unit 4).
 * **Purpose**: High-capacity mass storage for GS/OS, multi-volume setups, and large game collections (e.g., Total Replay).
 * **Supported File Formats**:
   * **`.hdv`**: Raw ProDOS hard drive images.
