@@ -104,6 +104,7 @@ module woz_top (
         .disk_mounted(),
         .busy(woz_busy),
         .active(woz_active),
+        .flush_req(1'b0),
         .bit_count(woz_bit_count),
         .bit_addr(woz_bit_addr),
         .stable_side(1'b0),

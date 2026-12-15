@@ -277,15 +277,29 @@ static void test_woz_controller() {
     while (dut->woz_busy && guard < 200000) { step_with_sd(); guard++; }
     CHECK(!dut->woz_busy, "WOZ1 motor-off save timed out");
 
+    // Compute expected IEEE CRC-32 over bytes 12..EOF (updated on flush by S_CALC_CRC / S_WRITE_CRC)
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 12; i < sd_disk.size(); i++) {
+        uint8_t b = orig_disk[i];
+        if (i == 256 + 0)         b = 0xDE;
+        else if (i == 256 + 100)  b = 0xAD;
+        else if (i == 256 + 6647) b = 0xBE;
+        crc ^= b;
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+    }
+    crc ^= 0xFFFFFFFFu;
+
     int corrupt = 0;
     for (size_t i = 0; i < sd_disk.size(); i++) {
         uint8_t exp = orig_disk[i];
-        if (i == 256 + 0)         exp = 0xDE;
+        if (i >= 8 && i <= 11)    exp = uint8_t((crc >> ((i - 8) * 8)) & 0xFFu);
+        else if (i == 256 + 0)    exp = 0xDE;
         else if (i == 256 + 100)  exp = 0xAD;
         else if (i == 256 + 6647) exp = 0xBE;
         if (sd_disk[i] != exp) corrupt++;
     }
-    CHECK(corrupt == 0, "WOZ1 writeback corrupted %d bytes (header/footer/Track1 check)!", corrupt);
+    CHECK(corrupt == 0, "WOZ1 writeback corrupted %d bytes (header/CRC32/footer/Track1 check)!", corrupt);
 
     // (b) Remount with img_readonly = 1: verify wp == 1 and writes are blocked
     dut->woz_img_mounted = 0;

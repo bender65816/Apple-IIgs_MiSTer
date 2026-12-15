@@ -1,8 +1,5 @@
 // Sim-side HPS /dev/ttyS1 backend for rtl/hayes_modem.sv (--modem).
 //
-// Copyright (c) 2026 Apple-IIgs_MiSTer contributors
-// SPDX-License-Identifier: GPL-3.0-or-later
-//
 // Speaks the exact 115,200 bps 8N1 /dev/ttyS1 MidiLink raw-TCP wire protocol
 // used on MiSTer FPGA hardware, backed by non-blocking POSIX TCP sockets
 // (outbound DNS + connect + TCP_NODELAY, optional MidiLink.DIR speed-dial file,
@@ -74,8 +71,6 @@ static void close_active(bool send_no_carrier) {
     }
 }
 
-// Look up a speed-dial key (e.g. "007") in an optional MidiLink.DIR file
-// formatted as "key = host[:port]" lines; returns key unchanged if not found.
 static std::string lookup_dir_alias(const std::string& key) {
     if (g_dir_path.empty()) return key;
     FILE* f = fopen(g_dir_path.c_str(), "r");
@@ -103,9 +98,6 @@ static std::string lookup_dir_alias(const std::string& key) {
     return key;
 }
 
-// Resolve host[:port] (or host*port) and start a non-blocking TCP connection,
-// emitting the same "DIALING" / "CONNECT 115200" / "NO CARRIER" status lines
-// that stock MidiLink sends over /dev/ttyS1 on MiSTer hardware.
 static void start_dial(std::string target) {
     target = lookup_dir_alias(target);
     std::string host = target;
@@ -156,9 +148,6 @@ static void start_dial(std::string target) {
     }
 }
 
-// Process one byte received from hayes_modem.sv's HPS UART TX pin: forward raw
-// bytes straight to the TCP socket while connected, or interpret MidiLink's
-// minimal AT command subset (ATDT<host:port>, AT&D0..2, ATTEL0, ATM0) offline.
 static void handle_hps_byte(uint8_t b) {
     if (g_active_fd >= 0 && !g_connecting) {
         ssize_t n = send(g_active_fd, &b, 1, MSG_NOSIGNAL);

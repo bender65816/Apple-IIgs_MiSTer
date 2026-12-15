@@ -127,6 +127,10 @@ V_SRC = \
 	$(RTL)/soundglu.v \
 	$(RTL)/syncram.v \
 	$(RTL)/es5503.v \
+	$(RTL)/via6522.sv \
+	$(RTL)/ay8913.sv \
+	$(RTL)/ssi263.sv \
+	$(RTL)/phasor.sv \
 	$(RTL)/paddle_timer.v \
 	$(RTL)/iwm_woz.v \
 	$(RTL)/iwm_flux.v \
@@ -184,7 +188,35 @@ mmutest:
 	(cd obj_dir_mmu; make -f Vmmu.mk)
 	./obj_dir_mmu/Vmmu_tb
 
-V_NOWARN_DECL ?= $(shell $(V) --lint-only -Wno-USEBEFOREDECL 2>&1 | grep -q "Unknown warning" || echo -Wno-USEBEFOREDECL)
+# Standalone ES5503 DOC + SoundGLU + Audio mixer hardware accuracy unit test.
+audiotest:
+	$V -cc --exe --top-module sound --Mdir ./obj_dir_audio -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-REALCVT -Wno-fatal -CFLAGS "-O2" ../sys/iir_filter.v ../rtl/syncram.v ../rtl/soundglu.v ../rtl/es5503.v ../rtl/sound.v audio_tb.cpp -o Vaudio_tb
+	(cd obj_dir_audio; make -f Vsound.mk)
+	./obj_dir_audio/Vaudio_tb
+
+# Standalone 65C816 CPU + FPI/CYA clock_divider + ZipGS unit test.
+cputest:
+	$V -cc --exe --top-module cpu_clk_top --Mdir ./obj_dir_cpu -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl -I../rtl/65C816 -CFLAGS "-O2" rtl/cpu_clk_top.sv ../rtl/65C816/P65C816_pkg.sv ../rtl/65C816/P65C816.sv ../rtl/65C816/AddrGen.sv ../rtl/65C816/BCDAdder.v ../rtl/65C816/AddSubBCD.sv ../rtl/65C816/ALU.sv ../rtl/65C816/bit_adder.v ../rtl/65C816/adder4.v ../rtl/65C816/mcode.sv ../rtl/clock_divider.v ../rtl/zipgs_regs.sv cpu_clk_tb.cpp -o Vcpu_tb
+	(cd obj_dir_cpu; make -f Vcpu_clk_top.mk)
+	./obj_dir_cpu/Vcpu_tb
+
+# Standalone VGC + Mega II video & floating-bus hardware accuracy unit test.
+vgctest:
+	$V -cc --exe --top-module vgc_top --Mdir ./obj_dir_vgc -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/vgc_top.sv ../rtl/video_timing.v ../rtl/video_geom.sv ../rtl/dpram.sv ../rtl/rom.v ../rtl/vgc.v vgc_tb.cpp -o Vvgc_tb
+	(cd obj_dir_vgc; make -f Vvgc_top.mk)
+	./obj_dir_vgc/Vvgc_tb
+
+# Standalone ADB + Gameport NE558 + Z8530 SCC + IWM/Flux/WOZ accuracy & format unit test.
+periphtest:
+	$V -cc --exe --top-module periph_top --Mdir ./obj_dir_periph -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-IMPLICIT -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/periph_top.sv ../rtl/rom.v ../rtl/bram.sv ../rtl/adb.v ../rtl/prtc.v ../rtl/paddle_timer.v ../rtl/uart/rxuart.v ../rtl/uart/txuart.v ../rtl/scc8530.v ../rtl/woz_floppy_controller.sv ../rtl/flux_drive.v ../rtl/iwm_flux.v ../rtl/smartport_dev.v ../rtl/iwm_woz.v periph_tb.cpp -o Vperiph_tb
+	(cd obj_dir_periph; make -f Vperiph_top.mk)
+	./obj_dir_periph/Vperiph_tb
+
+# Standalone Slot 7 ProDOS + SmartPort + Extended SmartPort HDD unit test.
+hddtest:
+	$V -cc --exe --top-module hdd --Mdir ./obj_dir_hdd -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" ../rtl/dpram.sv ../rtl/rom.v ../rtl/hdd.v hdd_tb.cpp -o Vhdd_tb
+	(cd obj_dir_hdd; make -f Vhdd.mk)
+	./obj_dir_hdd/Vhdd_tb
 
 # Standalone Z8530 SCC hardware accuracy unit test.
 scctest:
@@ -212,36 +244,12 @@ woztest:
 	(cd obj_dir_woz; make -f Vwoz_top.mk)
 	./obj_dir_woz/Vwoz_tb
 
-# Standalone Slot 7 ProDOS + SmartPort + Extended SmartPort HDD unit test.
-hddtest:
-	$V -cc --exe --top-module hdd --Mdir ./obj_dir_hdd -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" ../rtl/dpram.sv ../rtl/rom.v ../rtl/hdd.v hdd_tb.cpp -o Vhdd_tb
-	(cd obj_dir_hdd; make -f Vhdd.mk)
-	./obj_dir_hdd/Vhdd_tb
-
-# Standalone ES5503 DOC + SoundGLU + Audio mixer hardware accuracy unit test.
-audiotest:
-	$V -cc --exe --top-module sound --Mdir ./obj_dir_audio -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-REALCVT -Wno-fatal -CFLAGS "-O2" ../sys/iir_filter.v ../rtl/syncram.v ../rtl/soundglu.v ../rtl/es5503.v ../rtl/sound.v audio_tb.cpp -o Vaudio_tb
-	(cd obj_dir_audio; make -f Vsound.mk)
-	./obj_dir_audio/Vaudio_tb
-
-# Standalone ADB + Gameport NE558 hardware accuracy unit test.
-periphtest:
-	$V -cc --exe --top-module periph_top --Mdir ./obj_dir_periph -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-IMPLICIT -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/periph_top.sv ../rtl/rom.v ../rtl/bram.sv ../rtl/adb.v ../rtl/paddle_timer.v periph_tb.cpp -o Vperiph_tb
-	(cd obj_dir_periph; make -f Vperiph_top.mk)
-	./obj_dir_periph/Vperiph_tb
-
-# Standalone 65C816 CPU + FPI Clock Divider + ZipGS hardware accuracy unit test.
-cputest:
-	$V -cc --exe --top-module cpu_clk_top --Mdir ./obj_dir_cpu -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl -I../rtl/65C816 -CFLAGS "-O2" rtl/cpu_clk_top.sv ../rtl/65C816/P65C816_pkg.sv ../rtl/65C816/P65C816.sv ../rtl/65C816/AddrGen.sv ../rtl/65C816/BCDAdder.v ../rtl/65C816/AddSubBCD.sv ../rtl/65C816/ALU.sv ../rtl/65C816/bit_adder.v ../rtl/65C816/adder4.v ../rtl/65C816/mcode.sv ../rtl/clock_divider.v ../rtl/zipgs_regs.sv cpu_clk_tb.cpp -o Vcpu_tb
-	(cd obj_dir_cpu; make -f Vcpu_clk_top.mk)
-	./obj_dir_cpu/Vcpu_tb
-
-# Standalone VGC + Mega II video & floating-bus hardware accuracy unit test.
-vgctest:
-	$V -cc --exe --top-module vgc_top --Mdir ./obj_dir_vgc -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" rtl/vgc_top.sv ../rtl/video_timing.v ../rtl/video_geom.sv ../rtl/dpram.sv ../rtl/rom.v ../rtl/vgc.v vgc_tb.cpp -o Vvgc_tb
-	(cd obj_dir_vgc; make -f Vvgc_top.mk)
-	./obj_dir_vgc/Vvgc_tb
+# Standalone Applied Engineering / ReActiveMicro Phasor (2x R6522 + 4x AY-3-8913 + SSI-263) unit test.
+phasortest:
+	$V -cc --exe --top-module phasor --Mdir ./obj_dir_phasor -Wno-TIMESCALEMOD $(V_NOWARN_DECL) -Wno-fatal -I../rtl +incdir+../rtl -CFLAGS "-O2" ../rtl/via6522.sv ../rtl/ay8913.sv ../rtl/ssi263.sv ../rtl/phasor.sv phasor_tb.cpp -o Vphasor_tb
+	(cd obj_dir_phasor; make -f Vphasor.mk)
+	./obj_dir_phasor/Vphasor_tb
 
 clean:
 	rm -f obj_dir/*
-	rm -rf obj_dir_mmu obj_dir_scc8530 obj_dir_modem obj_dir_ssc obj_dir_woz obj_dir_hdd obj_dir_audio obj_dir_periph obj_dir_cpu obj_dir_vgc
+	rm -rf obj_dir_mmu obj_dir_audio obj_dir_cpu obj_dir_vgc obj_dir_periph obj_dir_hdd obj_dir_scc8530 obj_dir_modem obj_dir_ssc obj_dir_woz obj_dir_phasor
