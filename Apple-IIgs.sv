@@ -109,6 +109,7 @@ localparam CONF_STR = {
 	"P2-;",
 	"P2O[11],ROM Version,ROM1,ROM3;",
 	"P2O[10],Force Self Test,OFF,ON;",
+	"P2O[44:43],Audio Output,Auto (Stereo/Mono),Stereo Card,Mono (Stock IIgs);",
 	"P2-;",
 	"P2S7,HDVPO 2MG,Hard Disk 3;",
 	"P2S8,HDVPO 2MG,Hard Disk 4;",
@@ -618,6 +619,7 @@ iigs iigs (
 	.modem_auto_answer(modem_auto_answer),
 	.hps_uart_mode(hps_uart_mode),
 	.hps_uart_speed(hps_uart_speed),
+	.audio_mode(status[44:43]),
 
 	// Keyboard-triggered reset outputs (Ctrl+F11, Ctrl+OpenApple+F11)
 	.keyboard_reset(keyboard_reset),
