@@ -110,6 +110,7 @@ localparam CONF_STR = {
 	"P2-;",
 	"P2O[11],ROM Version,ROM1,ROM3;",
 	"P2O[10],Force Self Test,OFF,ON;",
+	"P2O[44:43],Audio Output,Auto (Stereo/Mono),Stereo Card,Mono (Stock IIgs);",
 	"P2-;",
 	"P2SC4,RAM,PRAM NVRAM;",
 	"P2R[21],Save NVRAM;",
@@ -543,6 +544,7 @@ iigs iigs (
 	.UART_RTS(UART_RTS),
 	.UART_CTS(UART_CTS),
 	.serial_port_printer(serial_port_printer),
+	.audio_mode(status[44:43]),
 
 	// Keyboard-triggered reset outputs (Ctrl+F11, Ctrl+OpenApple+F11)
 	.keyboard_reset(keyboard_reset),
