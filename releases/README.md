@@ -1,12 +1,12 @@
 # Prebuilt MiSTer Binaries (`bender65816/Apple-IIgs_MiSTer`)
 
-Ready-to-run Cyclone V FPGA core bitstream combining everything in upstream consolidated PR **#35** (including the `a087212` TransWarp GS `0502`, MGL `delay="1"`, A2Desktop `Ctrl+Alt+F11`, and `Direct UART` default fixes) plus all Wave 3/4 enhancements on `integration` (`f1274d9`): M10K-backed **USRobotics Courier HST Dual Standard** modem, DE10-Nano `LTC2308` ADC -> ES5503 `$E2` digitizer, `mt32-pi` Synth/ROM/SoundFont OSD, DE-9 SNAC User Port joysticks, 2-Paddle mode, automatic PRAM & TransWarp GS NVRAM persistence, WOZ 2.1/3 `FLUX`-to-`BITS` write promotion, stock-`Main_MiSTer` 3.5" `.po`/`.2mg` GS/OS format/writeback compatibility, ZipGS `$C059[7]` `cache_off` bypass, Z8530 `WR14` local loopback/auto-echo, and hardware multi-partition Apple Partition Map (`.iso`/`.img`) virtual SmartPort routing.
+Ready-to-run Cyclone V FPGA core bitstream combining everything in upstream consolidated PR **#35** (including the `a087212` TransWarp GS `0502`, MGL `delay="1"`, A2Desktop `Ctrl+Alt+F11`, and `Direct UART` default fixes) plus all Wave 3/4 enhancements and the **3,255-ALM Cyclone V area reclamation & hardware hardening pass** on `integration` (`e5d07c1`): M10K-backed **USRobotics Courier HST Dual Standard** modem, DE10-Nano `LTC2308` ADC -> ES5503 `$E2` digitizer, `mt32-pi` Synth/ROM/SoundFont OSD, DE-9 SNAC User Port joysticks, 2-Paddle mode, automatic PRAM & TransWarp GS NVRAM persistence, WOZ 2.1/3 `FLUX`-to-`BITS` write promotion, stock-`Main_MiSTer` 3.5" `.po`/`.2mg` GS/OS format/writeback compatibility, ZipGS `$C059[7]` `cache_off` bypass, Z8530 `WR14` local loopback/auto-echo, and hardware multi-partition Apple Partition Map (`.iso`/`.img`) virtual SmartPort routing.
 
-Timing-closed in Quartus Prime 17.0.2 (**`39,000 / 41,910` ALMs [93%]**, **`457 / 553` M10K RAM blocks [83%]**, `73 / 112` DSP blocks [65%], `0` TimeQuest warnings, `+0.268 ns` `pll_hdmi` / `+0.538 ns` `clk_sys` / `+1.885 ns` `CLK_14M` setup slack, `+0.244 ns` hold slack). Works completely self-contained with stock `Main_MiSTer` (no unmerged `Main_MiSTer` patches required).
+Timing-closed in Quartus Prime 17.0.2 (**`35,745 / 41,910` ALMs [85%]** — **`3,255` ALMs reclaimed / `6,165` ALMs free**, **`466 / 553` M10K RAM blocks [84%]**, `69 / 112` DSP blocks [62%], `0` TimeQuest warnings, `+0.268 ns` `pll_hdmi` / `+0.007 ns` `clk_mem` / `+2.266 ns` `CLK_14M` setup slack, `+0.239 ns` hold slack, `0.000 TNS`). Works completely self-contained with stock `Main_MiSTer` (no unmerged `Main_MiSTer` patches required).
 
 ## Installation on MiSTer SD Card
 
-1. **Core bitstream**: Copy `Apple-IIgs-bender-beta_20261217.rbf` to `/media/fat/_Computer/` (or `/media/fat/_Test/`). It shares `/media/fat/games/Apple-IIgs/` (ROMs, NVRAM, and saved settings).
+1. **Core bitstream**: Copy `Apple-IIgs-bender-beta_20261217b.rbf` to `/media/fat/_Computer/` (or `/media/fat/_Test/`). It shares `/media/fat/games/Apple-IIgs/` (ROMs, NVRAM, and saved settings).
 2. **System ROMs**: Place your ROM 03 (`256 KB`) image at `/media/fat/games/Apple-IIgs/boot.rom` and optional ROM 01 (`128 KB`) image at `/media/fat/games/Apple-IIgs/boot1.rom` (selectable live under `System -> ROM Version`).
 3. **PRAM / NVRAM** *(optional)*: Copy `Apple-IIgs.RAM` to `/media/fat/games/Apple-IIgs/Apple-IIgs.RAM` if starting fresh without an existing NVRAM file.
 
@@ -26,5 +26,5 @@ Timing-closed in Quartus Prime 17.0.2 (**`39,000 / 41,910` ALMs [93%]**, **`457 
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `Apple-IIgs-bender-beta_20261217.rbf` | 4,346,236 B | `744baa131cea71bf69d3515df79b011f` | `75a9dad6d1e90db07141e4272bd81c1225cdb9b2332124df47809f26bb41212a` |
+| `Apple-IIgs-bender-beta_20261217b.rbf` | 4,341,668 B | `8f9d1fc7f9cbb718372f5ae54abcd68e` | `da7e1267bbca2c63f0233f9fa767995e7590d9fd4e4f7d2ce5f19ad1f3932270` |
 | `Apple-IIgs.RAM` | 1,024 B | `0f343b0931126a20f133d67c2b018a3b` | `5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef` |
