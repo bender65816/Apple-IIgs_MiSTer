@@ -6,7 +6,7 @@ Timing-closed in Quartus Prime 17.0.2 (**`38,906 / 41,910` ALMs [93%]**, **`470 
 
 ## Installation on MiSTer SD Card
 
-1. **Core bitstream**: Copy `Apple-IIgs-bender-beta_20261217d.rbf` to `/media/fat/_Computer/` (or `/media/fat/_Test/`). It shares `/media/fat/games/Apple-IIgs/` (ROMs, NVRAM, and saved settings).
+1. **Core bitstream**: Copy `Apple-IIgs-bender-beta_20261218.rbf` to `/media/fat/_Computer/` (or `/media/fat/_Test/`). It shares `/media/fat/games/Apple-IIgs/` (ROMs, NVRAM, and saved settings).
 2. **System ROMs**: Place your ROM 03 (`256 KB`) image at `/media/fat/games/Apple-IIgs/boot.rom` and optional ROM 01 (`128 KB`) image at `/media/fat/games/Apple-IIgs/boot1.rom` (selectable live under `System -> ROM Version`).
 3. **PRAM / NVRAM** *(optional)*: Copy `Apple-IIgs.RAM` to `/media/fat/games/Apple-IIgs/Apple-IIgs.RAM` if starting fresh without an existing NVRAM file.
 
@@ -26,5 +26,5 @@ Timing-closed in Quartus Prime 17.0.2 (**`38,906 / 41,910` ALMs [93%]**, **`470 
 
 | File | Size | MD5 | SHA-256 |
 | --- | --- | --- | --- |
-| `Apple-IIgs-bender-beta_20261217d.rbf` | 4,397,636 B | `aa7c21255754016140a553b6d2c1ba73` | `94b737512e8a7f402404da77172da81df44f05dc6d922c38f32e2b77ed45ea36` |
+| `Apple-IIgs-bender-beta_20261218.rbf` | 4,397,636 B | `aa7c21255754016140a553b6d2c1ba73` | `94b737512e8a7f402404da77172da81df44f05dc6d922c38f32e2b77ed45ea36` |
 | `Apple-IIgs.RAM` | 1,024 B | `0f343b0931126a20f133d67c2b018a3b` | `5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef` |
